@@ -24,9 +24,62 @@ FRONTEND_BASE_URL=http://localhost:3000
 Use the SMTP credentials and frontend URL for the deployment environment.
 Reset links expire after 30 minutes and can be used once.
 
+The AI companion uses Gemini when a key is configured in `backend/.env`:
+
+```env
+GEMINI_API_KEY=your-gemini-api-key
+GEMINI_MODEL=gemini-3.8-flash
+GEMINI_FALLBACK_MODEL=gemini-3.6-flash
+GEMINI_EMBEDDING_MODEL=gemini-embedding-001
+```
+
+The RAG pipeline extracts text from each PDF, PowerPoint, Markdown, or plain-text
+document in `backend/knowledge-base`, splits it into overlapping chunks, and
+embeds chunks using Gemini's `gemini-embedding-001` model. Vectors and source
+metadata are persisted in the local `backend/.rag-index.sqlite3` SQLite index.
+The chat endpoint embeds each question, retrieves the closest passages by cosine
+similarity, and provides them to Gemini with the source filename and page or
+slide for citations. It also provides the mother's profile and all recent
+conversation messages included in the request. Gemini calls use at most one
+short-delay retry for rate limits and temporary overloads. Unusable responses
+fall back from `GEMINI_MODEL` to `GEMINI_FALLBACK_MODEL`; the default fallback
+is `gemini-3.6-flash`. Both models use low thinking effort for faster responses.
+Plain-text or fenced-JSON model replies are normalized;
+if a provider call fails or no key is configured, the endpoint answers from the
+existing index using local text retrieval without waiting for Gemini. After a
+Gemini API error, chat stays in local mode for five minutes instead of repeating
+requests to an unavailable provider. The local fallback includes concise,
+source-linked guidance for common pregnancy questions (including fetal
+movements, week-23 changes, pelvic discomfort, iron, and labour signs), then
+uses a guide passage only when it clearly matches the question. If neither
+provides a reliable answer, the mother is directed to her nurse or midwife
+rather than given invented medical guidance. The local fallback does not
+require embeddings or build the index.
+Replies are brief by default and expand when a mother requests more detail.
+Casual conversation is supported without forcing medical advice. The API returns
+selected source citations separately from reply text so clients can display them
+outside the chat bubble. Chat requests do not build or update the index. Run the
+index command after adding or changing knowledge-base files.
+
+Build the initial index after setting `GEMINI_API_KEY`:
+
+```bash
+python -m backend.ai.knowledge_base
+```
+
+Only new or changed documents are embedded. Changing the embedding model
+automatically refreshes the full index. To rebuild every document:
+
+```bash
+python -m backend.ai.knowledge_base --rebuild
+```
+
+Document embedding requests are rate-limited for the Gemini free-tier quota,
+and each completed source is committed separately so an interrupted indexing
+run can resume without re-embedding completed files.
+
 Run the frontend in a second terminal. Its `/api` requests are forwarded to
-FastAPI except for the AI companion endpoints, which are handled by the
-frontend server.
+FastAPI.
 
 On a new database, create the first administrator from the project root:
 
@@ -43,16 +96,25 @@ administrator once one exists.
 - `/patients`, `/nurses`, `/facilities`: clinical roster, assignments, and facility directory.
 - `/symptoms`, `/appointments`, `/medications`: patient records and nurse review/scheduling.
 - `/messages`, `/alerts`, `/emergency-alerts`: secure care-team communication and triage alerts.
+- `/notifications`: mother-specific appointment and medication reminders, nurse replies, and read status.
 - `/kick-sessions`, `/contractions`: maternal tracking records.
 - `/articles`: admin-managed educational content.
 - `/admin/users`: administrator user creation, listing, and account status updates.
 - `/admin/knowledge-rules`, `/ai-audits`, `/admin/ai-audits`: clinical knowledge directives and auditable AI interactions.
+- `/chat`: Gemini chat grounded in the local maternal knowledge base.
 - `/system/activity`, `/admin/activity`, `/admin/reports`: operational activity history and administrator reports.
 
 Clinical records require a bearer access token. Patients can access their own
 records; nurses can access patients assigned to their nurse profile; admins
-can manage system records. New SQLAlchemy tables are created automatically,
-but existing databases are not migrated automatically.
+can manage system records. New SQLAlchemy tables are created automatically.
+Startup applies the additive SQLite column migrations required by existing
+patient, medication, and appointment detail tables.
+
+Mothers cannot create or mark appointments complete. Nurses schedule visits
+and must add follow-up instructions to complete one. An overdue scheduled visit
+is marked missed the next time appointments or notifications are loaded.
+Mother notification polling creates appointment reminders within 24 hours and
+medication reminders around their scheduled dose time.
 
 Medication regimens are assigned and edited by nurses or admins. Patients can
 view only their own active medications and update their dose-adherence records.

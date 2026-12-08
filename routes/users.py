@@ -36,6 +36,7 @@ from backend.security.password import hash_password, verify_password
 from backend.auth.jwt import create_access_token
 
 from backend.auth.dependencies import get_current_user
+from backend.notifications import notify_administrators
 
 router = APIRouter(
     prefix="/users",
@@ -137,6 +138,15 @@ def register_user(user_data: UserCreate, db: Session = Depends(get_db)):
             patient_id=patient.patient_id,
             expected_delivery_date=user_data.due_date,
         ))
+        notify_administrators(
+            db,
+            "New account created",
+            f"A mother account ({new_user.username}) was created.",
+            "account_created",
+            target_type="user",
+            target_id=new_user.user_id,
+            deduplicate=False,
+        )
         db.commit()
         db.refresh(new_user)
     except IntegrityError:
@@ -323,6 +333,9 @@ def update_my_profile(
             )
 
         current_user.email = user_data.email
+
+    if "profile_picture" in user_data.model_fields_set:
+        current_user.profile_picture = user_data.profile_picture or None
 
     try:
         db.commit()

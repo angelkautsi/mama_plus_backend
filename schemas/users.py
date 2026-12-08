@@ -1,5 +1,8 @@
+import base64
+import binascii
 from pydantic import BaseModel, ConfigDict, Field
 from datetime import date as Date, datetime
+from pydantic import field_validator
 
 
 def to_camel(value: str) -> str:
@@ -30,7 +33,27 @@ class UserCreate(BaseModel):
 class UserUpdate(BaseModel):
     username: str | None = Field(default=None, min_length=3, max_length=50)
     email: str | None = Field(default=None, min_length=5, max_length=100)
+    profile_picture: str | None = Field(default=None, max_length=700_000)
 
+    @field_validator("profile_picture")
+    @classmethod
+    def validate_profile_picture(cls, value: str | None) -> str | None:
+        if not value:
+            return value
+
+        prefix, separator, encoded_image = value.partition(",")
+        if prefix != "data:image/jpeg;base64" or not separator:
+            raise ValueError("Profile pictures must be JPEG images.")
+
+        try:
+            image_bytes = base64.b64decode(encoded_image, validate=True)
+        except (binascii.Error, ValueError) as error:
+            raise ValueError("The profile picture data is invalid.") from error
+
+        if not image_bytes.startswith(b"\xff\xd8\xff") or not image_bytes.endswith(b"\xff\xd9"):
+            raise ValueError("The profile picture must be a valid JPEG image.")
+
+        return value
 
 # Information returned by the API
 class UserResponse(BaseModel):
@@ -40,6 +63,7 @@ class UserResponse(BaseModel):
     role: str
     is_active: bool
     created_at: datetime
+    profile_picture: str | None = None
 
     model_config = ConfigDict(from_attributes=True)
 

@@ -1,6 +1,7 @@
 from fastapi import FastAPI, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import text
+from backend.routes.chatbot import router as chatbot_router
 from backend.routes.users import router as users_router
 from backend.routes.clinical import router as clinical_router
 
@@ -15,6 +16,7 @@ app = FastAPI(
 #regster routes
 app.include_router(users_router)
 app.include_router(clinical_router)
+app.include_router(chatbot_router)
 
 
 @app.get("/")

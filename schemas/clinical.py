@@ -27,7 +27,6 @@ class PatientProfileUpdate(ClinicalSchema):
     emergency_contact_name: str | None = Field(default=None, max_length=100)
     emergency_contact_phone: str | None = Field(default=None, max_length=20)
     due_date: Date | None = None
-    gestation_week: int | None = Field(default=None, ge=1, le=45)
     gravida: int | None = Field(default=None, ge=1)
     para: int | None = Field(default=None, ge=0)
     blood_type: str | None = Field(default=None, max_length=20)
@@ -79,6 +78,7 @@ class AppointmentUpdate(ClinicalSchema):
         "upcoming", "completed", "cancelled", "rescheduled"
     ] | None = None
     notes: str | None = Field(default=None, max_length=1000)
+    follow_up_instructions: str | None = Field(default=None, max_length=1000)
 
 
 class MessageCreate(ClinicalSchema):

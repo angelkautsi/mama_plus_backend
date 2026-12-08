@@ -5,6 +5,10 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from backend.auth.dependencies import get_current_user
+from backend.notifications import (
+    notify_administrators,
+    record_notification as _record_notification,
+)
 from backend.security.password import hash_password
 from backend.schemas.clinical import (
     AdminUserCreate,
@@ -52,6 +56,7 @@ from database.models import (
     MessageClinicalDetail,
     Nurse,
     NurseAlert,
+    Notification,
     Patient,
     PatientProfile,
     Pregnancy,
@@ -96,6 +101,27 @@ def _profile_for_patient(db: Session, patient_id: int) -> PatientProfile:
         db.add(profile)
         db.flush()
     return profile
+
+
+def _current_gestation_week(
+    profile: PatientProfile,
+    user: User | None = None,
+) -> int:
+    recorded_week = profile.gestation_week
+    if recorded_week is None:
+        return 1
+
+    recorded_on = profile.gestation_recorded_on
+    if recorded_on is None and user is not None and user.created_at is not None:
+        recorded_on = user.created_at.date()
+    if recorded_on is None:
+        return recorded_week
+
+    days_since_recorded = max(
+        0,
+        (datetime.now(timezone.utc).date() - recorded_on).days,
+    )
+    return min(45, recorded_week + days_since_recorded // 7)
 
 
 def _nurse_for_user(db: Session, user: User) -> Nurse:
@@ -145,12 +171,21 @@ def _patient_profile_response(
         "id": f"patient-{patient.patient_id}",
         "userId": str(patient.user_id),
         "name": (patient.full_name or user.username) if user else "",
+        "avatar": user.profile_picture or "" if user else "",
         "email": user.email if user else "",
         "age": profile.age or 0,
         "phone": patient.phone_number or "",
         "address": patient.address or "",
         "dueDate": profile.due_date.isoformat() if profile.due_date else "",
-        "gestationWeek": profile.gestation_week or 1,
+        "gestationWeek": _current_gestation_week(profile, user),
+        "gestationRecordedWeek": profile.gestation_week,
+        "gestationRecordedOn": (
+            profile.gestation_recorded_on.isoformat()
+            if profile.gestation_recorded_on
+            else user.created_at.date().isoformat()
+            if user and user.created_at and profile.gestation_week is not None
+            else None
+        ),
         "gravida": profile.gravida,
         "para": profile.para,
         "bloodType": profile.blood_type or "",
@@ -195,6 +230,9 @@ def _appointment_response(
     detail: AppointmentClinicalDetail | None = None,
 ) -> dict:
     appointment_time = appointment.appointment_date
+    status_value = appointment.status
+    if status_value == "scheduled":
+        status_value = "upcoming"
     return {
         "id": f"apt-{appointment.appointment_id}",
         "title": appointment.purpose or "Antenatal care visit",
@@ -203,12 +241,13 @@ def _appointment_response(
         "time": appointment_time.strftime("%I:%M %p").lstrip("0"),
         "facility": facility.facility_name if facility else "",
         "providerName": detail.provider_name if detail else "",
-        "status": (
-            appointment.status if appointment.status in {
-                "upcoming", "completed", "cancelled", "rescheduled"
-            } else "upcoming"
-        ),
+        "status": status_value if status_value in {
+            "upcoming", "completed", "cancelled", "rescheduled", "missed"
+        } else "upcoming",
         "notes": appointment.notes or "",
+        "followUpInstructions": (
+            detail.follow_up_instructions if detail else ""
+        ) or "",
     }
 
 
@@ -260,6 +299,51 @@ def _medication_response(medication: Medication) -> dict:
             if medication.last_taken_date else None
         ),
         "streakDays": medication.streak_days,
+    }
+
+
+def _mark_missed_appointments(
+    db: Session, appointments: list[Appointment], now: datetime
+) -> bool:
+    changed = False
+    for appointment in appointments:
+        if (
+            appointment.status in {"upcoming", "rescheduled", "scheduled"}
+            and appointment.appointment_date < now
+        ):
+            appointment.status = "missed"
+            patient = db.query(Patient).filter(
+                Patient.patient_id == appointment.patient_id
+            ).first()
+            if patient is not None:
+                _record_notification(
+                    db,
+                    patient.user_id,
+                    "Missed appointment",
+                    f"Your appointment '{appointment.purpose or 'Maternal care visit'}' "
+                    f"scheduled for {appointment.appointment_date:%Y-%m-%d %I:%M %p} "
+                    "was marked missed. Please contact your nurse to reschedule.",
+                    "appointment_missed",
+                    target_type="appointment",
+                    target_id=appointment.appointment_id,
+                )
+            changed = True
+    return changed
+
+
+def _notification_response(notification: Notification) -> dict:
+    return {
+        "id": f"notification-{notification.notification_id}",
+        "title": notification.title,
+        "message": notification.message,
+        "type": notification.notification_type or "general",
+        "isRead": notification.is_read,
+        "targetType": notification.target_type,
+        "targetId": notification.target_id,
+        "createdAt": (
+            notification.created_at.isoformat()
+            if notification.created_at else ""
+        ),
     }
 
 
@@ -425,7 +509,7 @@ def list_nurses(
             "professionalRegistrationNumber": nurse.professional_registration_number or "",
             "activePatientsCount": assigned_count,
             "title": nurse.specialization or "Nurse",
-            "avatar": "",
+            "avatar": user.profile_picture or "" if user else "",
             "isOnline": False,
             "dutyHours": "",
         })
@@ -447,6 +531,7 @@ def list_users(
             "role": user.role,
             "is_active": user.is_active,
             "created_at": user.created_at,
+            "profile_picture": user.profile_picture,
         }
         for user in db.query(User).order_by(User.created_at.desc()).all()
     ]
@@ -515,6 +600,20 @@ def create_staff_or_patient_user(
                 patient_id=patient.patient_id,
                 expected_delivery_date=user_data.due_date,
             ))
+            assigned_nurse = db.query(Nurse).filter(
+                Nurse.nurse_id == user_data.assigned_nurse_id
+            ).first() if user_data.assigned_nurse_id else None
+            if assigned_nurse is not None:
+                _record_notification(
+                    db,
+                    assigned_nurse.user_id,
+                    "New mother assigned",
+                    f"{patient.full_name or account.username} was added to your caseload.",
+                    "patient_assigned",
+                    target_type="patient",
+                    target_id=patient.patient_id,
+                    deduplicate=False,
+                )
         elif user_data.role == "nurse":
             db.add(Nurse(
                 user_id=account.user_id,
@@ -531,6 +630,16 @@ def create_staff_or_patient_user(
                 phone_number=user_data.phone_number,
                 department=user_data.department,
             ))
+        notify_administrators(
+            db,
+            "New account created",
+            f"A {user_data.role} account ({account.username}) was created.",
+            "account_created",
+            target_type="user",
+            target_id=account.user_id,
+            exclude_user_id=current_user.user_id,
+            deduplicate=False,
+        )
         db.commit()
         db.refresh(account)
     except IntegrityError as error:
@@ -708,6 +817,21 @@ def create_symptom(
     )
     db.add(detail)
     profile = _profile_for_patient(db, patient.patient_id)
+    nurse = db.query(Nurse).filter(
+        Nurse.nurse_id == profile.assigned_nurse_id
+    ).first() if profile.assigned_nurse_id else None
+    if nurse is not None:
+        _record_notification(
+            db,
+            nurse.user_id,
+            "New patient symptom",
+            f"{patient.full_name or current_user.username} logged a symptom: "
+            f"{values['symptom_name']}.",
+            "symptom_report",
+            target_type="patient",
+            target_id=patient.patient_id,
+            deduplicate=False,
+        )
     if values["severity"] == "severe" or (
         values["ai_assessment"]
         and values["ai_assessment"].get("riskCategory") in {"urgent_consult", "emergency"}
@@ -784,6 +908,8 @@ def list_appointments(
         nurse = _nurse_for_user(db, current_user)
         query = query.filter(Appointment.nurse_id == nurse.nurse_id)
     appointments = query.order_by(Appointment.appointment_date).all()
+    if _mark_missed_appointments(db, appointments, datetime.now()):
+        db.commit()
     return [
         _appointment_response(
             appointment,
@@ -805,11 +931,15 @@ def create_appointment(
     current_user: User = Depends(get_current_user),
 ):
     if current_user.role == "patient":
-        patient = _patient_for_user(db, current_user)
-    else:
-        if appointment_data.patient_id is None:
-            raise HTTPException(status_code=422, detail="patientId is required.")
-        patient = _accessible_patient(db, appointment_data.patient_id, current_user)
+        raise HTTPException(
+            status_code=403,
+            detail="Appointments must be scheduled by your nurse or care team.",
+        )
+    if current_user.role not in {"nurse", "admin"}:
+        raise HTTPException(status_code=403, detail="Clinical staff access required.")
+    if appointment_data.patient_id is None:
+        raise HTTPException(status_code=422, detail="patientId is required.")
+    patient = _accessible_patient(db, appointment_data.patient_id, current_user)
     profile = _profile_for_patient(db, patient.patient_id)
 
     if current_user.role == "nurse":
@@ -853,6 +983,16 @@ def create_appointment(
         provider_name=appointment_data.provider_name,
     )
     db.add(appointment_detail)
+    _record_notification(
+        db,
+        patient.user_id,
+        "Appointment scheduled",
+        f"Your appointment '{appointment.purpose}' is scheduled for "
+        f"{appointment.appointment_date:%Y-%m-%d %I:%M %p}.",
+        "appointment_scheduled",
+        target_type="appointment",
+        target_id=appointment.appointment_id,
+    )
     db.commit()
     db.refresh(appointment)
     return _appointment_response(appointment, facility, appointment_detail)
@@ -874,9 +1014,47 @@ def update_appointment(
         patient = _patient_for_user(db, current_user)
         if appointment.patient_id != patient.patient_id:
             raise HTTPException(status_code=403, detail="You cannot access this appointment.")
+        values = updates.model_dump(exclude_unset=True)
+        if set(values) != {"status"} or values["status"] != "cancelled":
+            raise HTTPException(
+                status_code=403,
+                detail="Only your nurse or care team can change appointment details.",
+            )
+    elif current_user.role == "nurse":
+        nurse = _nurse_for_user(db, current_user)
+        if appointment.nurse_id != nurse.nurse_id:
+            raise HTTPException(status_code=403, detail="You cannot access this appointment.")
+        _accessible_patient(db, appointment.patient_id, current_user)
     else:
+        if current_user.role != "admin":
+            raise HTTPException(status_code=403, detail="Clinical staff access required.")
         _accessible_patient(db, appointment.patient_id, current_user)
     data = updates.model_dump(exclude_unset=True)
+    detail = db.query(AppointmentClinicalDetail).filter(
+        AppointmentClinicalDetail.appointment_id == appointment.appointment_id
+    ).first()
+    if "follow_up_instructions" in data:
+        if current_user.role not in {"nurse", "admin"}:
+            raise HTTPException(status_code=403, detail="Clinical staff access required.")
+        if detail is None:
+            detail = AppointmentClinicalDetail(
+                appointment_id=appointment.appointment_id
+            )
+            db.add(detail)
+    final_status = data.get("status", appointment.status)
+    final_follow_up = data.get(
+        "follow_up_instructions",
+        detail.follow_up_instructions if detail else None,
+    )
+    if final_status == "completed" and not (
+        final_follow_up and final_follow_up.strip()
+    ):
+        raise HTTPException(
+            status_code=422,
+            detail="Follow-up instructions are required to complete an appointment.",
+        )
+    if "follow_up_instructions" in data:
+        detail.follow_up_instructions = data.pop("follow_up_instructions")
     if "date" in data or "time" in data:
         old_date = appointment.appointment_date.date()
         old_time = appointment.appointment_date.strftime("%H:%M")
@@ -916,6 +1094,13 @@ def update_appointment(
             raise HTTPException(status_code=404, detail="Facility was not found.")
     for field, value in data.items():
         setattr(appointment, field, value)
+    if _mark_missed_appointments(db, [appointment], datetime.now()):
+        db.commit()
+        db.refresh(appointment)
+        raise HTTPException(
+            status_code=409,
+            detail="This appointment has passed and is marked missed.",
+        )
     db.commit()
     db.refresh(appointment)
     facility = db.query(Facility).filter(
@@ -1042,6 +1227,28 @@ def send_message(
         is_audio=message_data.is_audio,
         audio_duration=message_data.audio_duration,
     ))
+    if current_user.role == "nurse":
+        _record_notification(
+            db,
+            patient.user_id,
+            "New message from your nurse",
+            f"{current_user.username} replied: {message_data.content[:350]}",
+            "nurse_reply",
+            target_type="message",
+            target_id=message.message_id,
+            deduplicate=False,
+        )
+    else:
+        _record_notification(
+            db,
+            receiver_id,
+            "New message from a mother",
+            f"{patient.full_name or current_user.username} sent you a message.",
+            "mother_message",
+            target_type="patient",
+            target_id=patient.patient_id,
+            deduplicate=False,
+        )
     if message_data.is_urgent:
         db.add(NurseAlert(
             patient_id=patient.patient_id,
@@ -1084,6 +1291,98 @@ def mark_message_read(
     message.is_read = True
     db.commit()
     return {"message": "Message marked as read."}
+
+
+@router.get("/notifications")
+def list_notifications(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role == "patient":
+        patient = _patient_for_user(db, current_user)
+        now = datetime.now()
+        appointments = db.query(Appointment).filter(
+            Appointment.patient_id == patient.patient_id,
+        ).all()
+        _mark_missed_appointments(db, appointments, now)
+        for appointment in appointments:
+            time_until = appointment.appointment_date - now
+            if (
+                appointment.status in {"upcoming", "rescheduled", "scheduled"}
+                and 0 <= time_until.total_seconds() <= 24 * 60 * 60
+            ):
+                _record_notification(
+                    db,
+                    current_user.user_id,
+                    "Upcoming appointment",
+                    f"Your appointment '{appointment.purpose or 'Maternal care visit'}' "
+                    f"is coming up on {appointment.appointment_date:%Y-%m-%d %I:%M %p}.",
+                    "appointment_reminder",
+                    target_type="appointment",
+                    target_id=appointment.appointment_id,
+                )
+
+        medications = db.query(Medication).filter(
+            Medication.patient_id == patient.patient_id,
+            Medication.is_active.is_(True),
+        ).all()
+        for medication in medications:
+            doses_taken = (
+                medication.doses_taken or []
+                if medication.dose_log_date == now.date()
+                else [False] * len(medication.time_of_day or [])
+            )
+            for index, value in enumerate(medication.time_of_day or []):
+                try:
+                    try:
+                        dose_time = time.fromisoformat(value)
+                    except ValueError:
+                        dose_time = datetime.strptime(value, "%I:%M %p").time()
+                except ValueError:
+                    continue
+                dose_datetime = datetime.combine(now.date(), dose_time)
+                minutes_until = (dose_datetime - now).total_seconds() / 60
+                if (
+                    index < len(doses_taken)
+                    and doses_taken[index]
+                ) or not -15 <= minutes_until <= 5:
+                    continue
+                _record_notification(
+                    db,
+                    current_user.user_id,
+                    "Medication reminder",
+                    f"Reminder: take {medication.name} ({medication.dosage}) "
+                    f"scheduled for {dose_time.strftime('%I:%M %p').lstrip('0')} "
+                    f"on {now:%Y-%m-%d}.",
+                    "medication_reminder",
+                    target_type="medication",
+                    target_id=medication.medication_id,
+                )
+    db.commit()
+    notifications = db.query(Notification).filter(
+        Notification.user_id == current_user.user_id,
+        Notification.is_read.is_(False),
+    ).order_by(Notification.created_at.desc()).limit(100).all()
+    return [_notification_response(item) for item in notifications]
+
+
+@router.patch("/notifications/{notification_id}/read")
+def mark_notification_read(
+    notification_id: int,
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    notification = db.query(Notification).filter(
+        Notification.notification_id == notification_id
+    ).first()
+    if notification is None:
+        raise HTTPException(status_code=404, detail="Notification was not found.")
+    if notification.user_id != current_user.user_id:
+        raise HTTPException(status_code=403, detail="You cannot access this notification.")
+    notification.is_read = True
+    db.commit()
+    db.refresh(notification)
+    return _notification_response(notification)
 
 
 @router.get("/medications")
@@ -1254,7 +1553,7 @@ def list_alerts(
         ).first() if patient else None
         profile = _profile_for_patient(db, alert.patient_id)
         response["patientName"] = (
-            f"{account.username} (Wk {profile.gestation_week})"
+            f"{account.username} (Wk {_current_gestation_week(profile, account)})"
             if account and profile.gestation_week else account.username if account else ""
         )
         result.append(response)
@@ -1306,6 +1605,30 @@ def create_emergency_alert(
         urgency="high",
         message=alert_data.notes or "Patient activated the emergency SOS alert.",
     ))
+    if profile.assigned_nurse_id:
+        nurse = db.query(Nurse).filter(
+            Nurse.nurse_id == profile.assigned_nurse_id
+        ).first()
+        if nurse is not None:
+            _record_notification(
+                db,
+                nurse.user_id,
+                "Emergency SOS",
+                f"{patient.full_name or current_user.username} activated an emergency alert.",
+                "emergency_alert",
+                target_type="patient",
+                target_id=patient.patient_id,
+                deduplicate=False,
+            )
+    notify_administrators(
+        db,
+        "Patient emergency alert",
+        f"{patient.full_name or current_user.username} activated an emergency alert.",
+        "emergency_alert",
+        target_type="patient",
+        target_id=patient.patient_id,
+        deduplicate=False,
+    )
     profile.risk_status = "high"
     db.commit()
     db.refresh(emergency)

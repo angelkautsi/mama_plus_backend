@@ -23,6 +23,15 @@ def main() -> None:
         ).first():
             raise SystemExit("That username or email is already registered.")
 
+        print("\nPlease verify the administrator account details:")
+        print(f"Username: {username}")
+        print(f"Email: {email}")
+        if input("Create this administrator account? [y/N]: ").strip().lower() not in {
+            "y",
+            "yes",
+        }:
+            raise SystemExit("Administrator account creation cancelled.")
+
         db.add(User(
             username=username,
             email=email,
