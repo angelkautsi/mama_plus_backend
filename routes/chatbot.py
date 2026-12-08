@@ -1,7 +1,7 @@
 from fastapi import APIRouter
 
-from backend.ai.chatbot import generate_chat_reply
-from backend.schemas.chatbot import ChatRequest, ChatResponse
+from ai.chatbot import generate_chat_reply
+from schemas.chatbot import ChatRequest, ChatResponse
 
 router = APIRouter(tags=["AI"])
 

@@ -22,7 +22,7 @@ from database.models import (
     User,
 )
 
-from backend.schemas.users import (
+from schemas.users import (
     UserCreate,
     UserResponse,
     UserLogin,
@@ -32,11 +32,11 @@ from backend.schemas.users import (
     PasswordResetConfirm,
 )
 
-from backend.security.password import hash_password, verify_password
-from backend.auth.jwt import create_access_token
+from security.password import hash_password, verify_password
+from auth.jwt import create_access_token
 
-from backend.auth.dependencies import get_current_user
-from backend.notifications import notify_administrators
+from auth.dependencies import get_current_user
+from notifications import notify_administrators
 
 router = APIRouter(
     prefix="/users",

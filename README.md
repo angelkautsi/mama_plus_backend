@@ -2,15 +2,19 @@
 
 ## Run locally
 
-From the project root, install the backend dependencies and configure
-`backend/.env` with a private `JWT_SECRET_KEY`:
+From the repository root, install the dependencies and configure `.env` with a
+private `JWT_SECRET_KEY`:
 
 ```bash
-python -m pip install -r backend/requirements.txt
-uvicorn backend.main:app --reload --port 8000
+python -m pip install -r requirements.txt
+uvicorn main:app --reload --port 8000
 ```
 
-Password recovery email also requires these settings in `backend/.env`:
+For Render, use the repository root as the service root, with build command
+`pip install -r requirements.txt` and start command
+`uvicorn main:app --host 0.0.0.0 --port $PORT`.
+
+Password recovery email also requires these settings in `.env`:
 
 ```env
 SMTP_HOST=smtp.example.org
@@ -24,7 +28,7 @@ FRONTEND_BASE_URL=http://localhost:3000
 Use the SMTP credentials and frontend URL for the deployment environment.
 Reset links expire after 30 minutes and can be used once.
 
-The AI companion uses Gemini when a key is configured in `backend/.env`:
+The AI companion uses Gemini when a key is configured in `.env`:
 
 ```env
 GEMINI_API_KEY=your-gemini-api-key
@@ -34,9 +38,9 @@ GEMINI_EMBEDDING_MODEL=gemini-embedding-001
 ```
 
 The RAG pipeline extracts text from each PDF, PowerPoint, Markdown, or plain-text
-document in `backend/knowledge-base`, splits it into overlapping chunks, and
+document in `knowledge-base`, splits it into overlapping chunks, and
 embeds chunks using Gemini's `gemini-embedding-001` model. Vectors and source
-metadata are persisted in the local `backend/.rag-index.sqlite3` SQLite index.
+metadata are persisted in the local `.rag-index.sqlite3` SQLite index.
 The chat endpoint embeds each question, retrieves the closest passages by cosine
 similarity, and provides them to Gemini with the source filename and page or
 slide for citations. It also provides the mother's profile and all recent
@@ -64,14 +68,14 @@ index command after adding or changing knowledge-base files.
 Build the initial index after setting `GEMINI_API_KEY`:
 
 ```bash
-python -m backend.ai.knowledge_base
+python -m ai.knowledge_base
 ```
 
 Only new or changed documents are embedded. Changing the embedding model
 automatically refreshes the full index. To rebuild every document:
 
 ```bash
-python -m backend.ai.knowledge_base --rebuild
+python -m ai.knowledge_base --rebuild
 ```
 
 Document embedding requests are rate-limited for the Gemini free-tier quota,
@@ -84,7 +88,7 @@ FastAPI.
 On a new database, create the first administrator from the project root:
 
 ```bash
-python -m backend.bootstrap_admin
+python -m bootstrap_admin
 ```
 
 The command prompts for credentials and refuses to create another bootstrap

@@ -8,16 +8,16 @@ from unittest.mock import Mock, patch
 
 from google.genai.errors import APIError
 
-from backend.ai.chatbot import generate_chat_reply
-from backend.ai.gemini_client import fast_gemini_http_options
-from backend.ai.knowledge_base import (
+from ai.chatbot import generate_chat_reply
+from ai.gemini_client import fast_gemini_http_options
+from ai.knowledge_base import (
     EMBEDDING_DIMENSIONS,
     KnowledgeBase,
     RetrievedChunk,
     _gemini_embed,
 )
-from backend.ai.preprocessing import chunk_text
-from backend.schemas.chatbot import ChatRequest
+from ai.preprocessing import chunk_text
+from schemas.chatbot import ChatRequest
 
 
 def test_embedder(texts: list[str], task_type: str) -> list[list[float]]:
@@ -60,7 +60,7 @@ class KnowledgeBaseTests(unittest.TestCase):
                 embedder=unavailable_embedder,
             )
             with patch(
-                "backend.ai.knowledge_base._query_embedding_retry_until",
+                "ai.knowledge_base._query_embedding_retry_until",
                 0.0,
             ):
                 results = searcher.search("iron supplements in pregnancy", top_k=1)
@@ -117,8 +117,8 @@ class KnowledgeBaseTests(unittest.TestCase):
 
         with (
             patch.dict(os.environ, {"GEMINI_API_KEY": "test-key"}),
-            patch("backend.ai.knowledge_base.load_dotenv"),
-            patch("backend.ai.knowledge_base.genai.Client", return_value=fake_client),
+            patch("ai.knowledge_base.load_dotenv"),
+            patch("ai.knowledge_base.genai.Client", return_value=fake_client),
         ):
             result = _gemini_embed(["A document passage"], "RETRIEVAL_DOCUMENT")
 
@@ -201,7 +201,7 @@ class KnowledgeBaseTests(unittest.TestCase):
                 embedder=quota_exhausted,
             )
             with patch(
-                "backend.ai.knowledge_base._query_embedding_retry_until",
+                "ai.knowledge_base._query_embedding_retry_until",
                 0.0,
             ):
                 results = searcher.search("iron supplements in pregnancy", top_k=1)
@@ -291,7 +291,7 @@ class KnowledgeBaseTests(unittest.TestCase):
 class ChatbotTests(unittest.TestCase):
     def setUp(self) -> None:
         retry_patcher = patch(
-            "backend.ai.chatbot._chat_provider_retry_until",
+            "ai.chatbot._chat_provider_retry_until",
             0.0,
         )
         retry_patcher.start()
@@ -304,7 +304,7 @@ class ChatbotTests(unittest.TestCase):
     ):
         with (
             patch.dict(os.environ, {}, clear=True),
-            patch("backend.ai.chatbot.knowledge_base.search_local", return_value=[]),
+            patch("ai.chatbot.knowledge_base.search_local", return_value=[]),
         ):
             return generate_chat_reply(
                 ChatRequest(message=message, context=context)
@@ -315,8 +315,8 @@ class ChatbotTests(unittest.TestCase):
 
         with (
             patch.dict(os.environ, {}, clear=True),
-            patch("backend.ai.chatbot.knowledge_base.search") as search,
-            patch("backend.ai.chatbot.genai.Client") as client,
+            patch("ai.chatbot.knowledge_base.search") as search,
+            patch("ai.chatbot.genai.Client") as client,
         ):
             result = generate_chat_reply(request)
 
@@ -332,8 +332,8 @@ class ChatbotTests(unittest.TestCase):
 
         with (
             patch.dict(os.environ, {}, clear=True),
-            patch("backend.ai.chatbot.knowledge_base.search") as search,
-            patch("backend.ai.chatbot.genai.Client") as client,
+            patch("ai.chatbot.knowledge_base.search") as search,
+            patch("ai.chatbot.genai.Client") as client,
         ):
             result = generate_chat_reply(request)
 
@@ -347,8 +347,8 @@ class ChatbotTests(unittest.TestCase):
 
         with (
             patch.dict(os.environ, {}, clear=True),
-            patch("backend.ai.chatbot.knowledge_base.search") as search,
-            patch("backend.ai.chatbot.genai.Client") as client,
+            patch("ai.chatbot.knowledge_base.search") as search,
+            patch("ai.chatbot.genai.Client") as client,
         ):
             result = generate_chat_reply(request)
 
@@ -404,8 +404,8 @@ class ChatbotTests(unittest.TestCase):
                     "GEMINI_FALLBACK_MODEL": "gemini-3.6-flash",
                 },
             ),
-            patch("backend.ai.chatbot.knowledge_base.search", return_value=[retrieved]),
-            patch("backend.ai.chatbot.genai.Client", return_value=fake_client),
+            patch("ai.chatbot.knowledge_base.search", return_value=[retrieved]),
+            patch("ai.chatbot.genai.Client", return_value=fake_client),
         ):
             result = generate_chat_reply(request)
 
@@ -459,9 +459,9 @@ class ChatbotTests(unittest.TestCase):
                     "GEMINI_FALLBACK_MODEL": "gemini-3.6-flash",
                 },
             ),
-            patch("backend.ai.chatbot.knowledge_base.search", return_value=[]),
-            patch("backend.ai.chatbot.knowledge_base.search_local", return_value=[]),
-            patch("backend.ai.chatbot.genai.Client", return_value=fake_client),
+            patch("ai.chatbot.knowledge_base.search", return_value=[]),
+            patch("ai.chatbot.knowledge_base.search_local", return_value=[]),
+            patch("ai.chatbot.genai.Client", return_value=fake_client),
         ):
             result = generate_chat_reply(request)
             second_result = generate_chat_reply(request)
@@ -489,8 +489,8 @@ class ChatbotTests(unittest.TestCase):
                     "GEMINI_FALLBACK_MODEL": "gemini-3.6-flash",
                 },
             ),
-            patch("backend.ai.chatbot.knowledge_base.search", return_value=[]),
-            patch("backend.ai.chatbot.genai.Client", return_value=fake_client),
+            patch("ai.chatbot.knowledge_base.search", return_value=[]),
+            patch("ai.chatbot.genai.Client", return_value=fake_client),
         ):
             result = generate_chat_reply(request)
 
@@ -519,8 +519,8 @@ class ChatbotTests(unittest.TestCase):
                     "GEMINI_FALLBACK_MODEL": "gemini-3.6-flash",
                 },
             ),
-            patch("backend.ai.chatbot.knowledge_base.search", return_value=[]),
-            patch("backend.ai.chatbot.genai.Client", return_value=fake_client),
+            patch("ai.chatbot.knowledge_base.search", return_value=[]),
+            patch("ai.chatbot.genai.Client", return_value=fake_client),
         ):
             result = generate_chat_reply(request)
 
@@ -542,7 +542,7 @@ class ChatbotTests(unittest.TestCase):
         self.assertEqual(retry_options.http_status_codes, [429, 503])
 
     def test_chat_works_locally_without_a_gemini_api_key(self) -> None:
-        with patch("backend.ai.chatbot.genai.Client") as client:
+        with patch("ai.chatbot.genai.Client") as client:
             result = self._local_reply("What do iron supplements support?")
 
         self.assertIn("Iron-rich options include beans", result.reply)

@@ -10,9 +10,9 @@ from google import genai
 from google.genai.errors import APIError
 from pydantic import ValidationError
 
-from backend.ai.gemini_client import fast_gemini_http_options
-from backend.ai.knowledge_base import KnowledgeBaseError, RetrievedChunk, knowledge_base
-from backend.schemas.chatbot import ChatCitation, ChatModelResponse, ChatRequest, ChatResponse
+from ai.gemini_client import fast_gemini_http_options
+from ai.knowledge_base import KnowledgeBaseError, RetrievedChunk, knowledge_base
+from schemas.chatbot import ChatCitation, ChatModelResponse, ChatRequest, ChatResponse
 
 logger = logging.getLogger(__name__)
 

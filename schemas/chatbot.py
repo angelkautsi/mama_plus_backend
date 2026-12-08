@@ -2,7 +2,7 @@ from typing import Annotated, Literal
 
 from pydantic import Field
 
-from backend.schemas.clinical import ClinicalSchema
+from schemas.clinical import ClinicalSchema
 
 ShortText = Annotated[str, Field(max_length=150)]
 

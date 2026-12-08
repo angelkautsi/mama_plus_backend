@@ -2,7 +2,7 @@ from getpass import getpass
 
 from sqlalchemy.exc import IntegrityError
 
-from backend.security.password import hash_password
+from security.password import hash_password
 from database.database import SessionLocal
 from database.models import User
 

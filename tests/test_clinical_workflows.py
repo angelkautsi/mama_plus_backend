@@ -8,8 +8,8 @@ from sqlalchemy import create_engine
 from sqlalchemy.orm import sessionmaker
 from sqlalchemy.pool import StaticPool
 
-from backend.auth.dependencies import get_current_user
-from backend.main import app
+from auth.dependencies import get_current_user
+from main import app
 from database.database import Base, get_db
 from database.models import (
     Facility,

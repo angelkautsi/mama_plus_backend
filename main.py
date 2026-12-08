@@ -1,9 +1,9 @@
 from fastapi import FastAPI, Depends
 from sqlalchemy.orm import Session
 from sqlalchemy import text
-from backend.routes.chatbot import router as chatbot_router
-from backend.routes.users import router as users_router
-from backend.routes.clinical import router as clinical_router
+from routes.chatbot import router as chatbot_router
+from routes.users import router as users_router
+from routes.clinical import router as clinical_router
 
 from database.database import get_db
 

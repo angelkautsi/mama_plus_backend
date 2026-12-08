@@ -3,4 +3,5 @@ __pycache__/
 *.pyc
 .env
 /.rag-index.sqlite3*
+database/*.db
 *.pdf

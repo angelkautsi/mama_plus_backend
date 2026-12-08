@@ -18,7 +18,7 @@ MODEL = os.getenv(
 )
 
 if not API_KEY:
-    raise ValueError("GEMINI_API_KEY is missing from backend/.env")
+    raise ValueError("GEMINI_API_KEY is missing from .env")
 
 client = genai.Client(api_key=API_KEY)
 

@@ -19,8 +19,8 @@ from google import genai
 from google.genai.errors import APIError
 from pypdf.errors import PdfReadError
 
-from backend.ai.gemini_client import fast_gemini_http_options
-from backend.ai.preprocessing import chunk_text, extract_pages
+from ai.gemini_client import fast_gemini_http_options
+from ai.preprocessing import chunk_text, extract_pages
 
 logger = logging.getLogger(__name__)
 
@@ -74,7 +74,7 @@ def _gemini_embed(texts: list[str], task_type: str) -> list[list[float]]:
     api_key = os.getenv("GEMINI_API_KEY")
     if not api_key:
         raise KnowledgeBaseError(
-            "Gemini is not configured. Set GEMINI_API_KEY in backend/.env."
+            "Gemini is not configured. Set GEMINI_API_KEY in .env."
         )
 
     client = genai.Client(

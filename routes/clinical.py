@@ -4,13 +4,13 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
-from backend.auth.dependencies import get_current_user
-from backend.notifications import (
+from auth.dependencies import get_current_user
+from notifications import (
     notify_administrators,
     record_notification as _record_notification,
 )
-from backend.security.password import hash_password
-from backend.schemas.clinical import (
+from security.password import hash_password
+from schemas.clinical import (
     AdminUserCreate,
     AdminUserUpdate,
     AdminReportCreate,

@@ -4,7 +4,7 @@ from sqlalchemy.orm import Session
 
 from database.database import get_db
 from database.models import User
-from backend.auth.jwt import verify_access_token
+from auth.jwt import verify_access_token
 
 
 # Extract the Bearer token from incoming requests
