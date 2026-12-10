@@ -657,4 +657,56 @@ class AdminReportRecord(Base):
     period = Column(String(100), nullable=False, default="Active Real-Time Audit")
     metrics = Column(JSON, nullable=False)
     created_by = Column(Integer, ForeignKey("users.user_id"), nullable=False)
+    created_at = Column(
+        DateTime(timezone=True),
+        default=func.now(),
+        server_default=func.now(),
+    )
+
+
+class NurseReferral(Base):
+    __tablename__ = "nurse_referrals"
+
+    referral_id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(
+        Integer,
+        ForeignKey("patients.patient_id"),
+        nullable=False,
+        index=True,
+    )
+    referring_nurse_id = Column(
+        Integer,
+        ForeignKey("nurses.nurse_id"),
+        nullable=False,
+    )
+    receiving_nurse_id = Column(
+        Integer,
+        ForeignKey("nurses.nurse_id"),
+        nullable=False,
+    )
+    reason = Column(String(1000), nullable=False)
+    status = Column(String(30), nullable=False)
+    created_at = Column(DateTime(timezone=True), server_default=func.now())
+
+
+class PatientClinicalRecord(Base):
+    __tablename__ = "patient_clinical_records"
+
+    record_id = Column(Integer, primary_key=True, index=True)
+    patient_id = Column(
+        Integer,
+        ForeignKey("patients.patient_id"),
+        nullable=False,
+        index=True,
+    )
+    category = Column(String(20), nullable=False)
+    title = Column(String(200), nullable=False)
+    details = Column(Text, nullable=False)
+    effective_from = Column(Date, nullable=True)
+    effective_until = Column(Date, nullable=True)
+    recorded_by = Column(
+        Integer,
+        ForeignKey("users.user_id"),
+        nullable=False,
+    )
     created_at = Column(DateTime(timezone=True), server_default=func.now())

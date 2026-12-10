@@ -10,9 +10,19 @@ python -m pip install -r requirements.txt
 uvicorn main:app --reload --port 8000
 ```
 
-For Render, use the repository root as the service root, with build command
-`pip install -r requirements.txt` and start command
-`uvicorn main:app --host 0.0.0.0 --port $PORT`.
+For Render, use the repository root as the service root. Set the build command
+to `pip install -r requirements.txt && python -m database.migrate --apply` and
+the start command to `uvicorn main:app --host 0.0.0.0 --port $PORT`. The
+`.python-version` file pins the runtime to Python 3.13, which is supported by
+the Turso SQLAlchemy driver.
+
+Set `DB_URL` to the Turso `libsql://` database URL and `TURSO_TOKEN` to a
+database auth token in the deployment environment. The migration command only
+adds missing tables and known additive columns; it does not drop tables or
+columns. Run `python -m database.migrate` without `--apply` to inspect the
+pending changes first.
+On Windows, the app uses local SQLite because Turso's SQLAlchemy driver is not
+available there; the migration command can still connect to Turso directly.
 
 Password recovery email also requires these settings in `.env`:
 
@@ -110,9 +120,9 @@ administrator once one exists.
 
 Clinical records require a bearer access token. Patients can access their own
 records; nurses can access patients assigned to their nurse profile; admins
-can manage system records. New SQLAlchemy tables are created automatically.
-Startup applies the additive SQLite column migrations required by existing
-patient, medication, and appointment detail tables.
+can manage system records. The migration creates new SQLAlchemy tables and
+adds compatible columns required by existing patient, medication, notification,
+appointment, and report tables.
 
 Mothers cannot create or mark appointments complete. Nurses schedule visits
 and must add follow-up instructions to complete one. An overdue scheduled visit

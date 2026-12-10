@@ -1,17 +1,58 @@
+import logging
+import os
+import sys
 from pathlib import Path
-from sqlalchemy import create_engine, event, inspect, text
+from urllib.parse import urlsplit
+
+from dotenv import load_dotenv
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker, declarative_base
 
-#Locating database folder
 BASE_DIR = Path(__file__).resolve().parent
+load_dotenv(BASE_DIR.parent / ".env")
 
 DATABASE_PATH = BASE_DIR / "mama_plus.db"
+TURSO_DATABASE_URL = (
+    None
+    if os.getenv("DATABASE_SCHEMA_ONLY") == "1"
+    else os.getenv("DB_URL")
+)
+TURSO_AUTH_TOKEN = os.getenv("TURSO_TOKEN")
+logger = logging.getLogger(__name__)
 
-DATABASE_URL = f"sqlite:///{DATABASE_PATH.as_posix()}"
+if TURSO_DATABASE_URL:
+    parsed_database_url = urlsplit(TURSO_DATABASE_URL)
+    if parsed_database_url.scheme != "libsql" or not parsed_database_url.hostname:
+        raise ValueError("DB_URL must be a libsql:// Turso database URL.")
+    if not TURSO_AUTH_TOKEN:
+        raise RuntimeError("TURSO_TOKEN is required when DB_URL is configured.")
 
-engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+if TURSO_DATABASE_URL and sys.platform != "win32":
+    from sqlalchemy.engine import URL
 
-#enabling foreign key relations 
+    DATABASE_URL = URL.create(
+        "sqlite+libsql",
+        host=parsed_database_url.hostname,
+        port=parsed_database_url.port,
+        query={"secure": "true"},
+    )
+    engine = create_engine(
+        DATABASE_URL,
+        connect_args={"auth_token": TURSO_AUTH_TOKEN},
+        pool_pre_ping=True,
+    )
+elif TURSO_DATABASE_URL and sys.platform == "win32":
+    logger.warning(
+        "Turso's SQLAlchemy driver is unsupported on Windows; "
+        "using the local SQLite database instead."
+    )
+    DATABASE_URL = f"sqlite:///{DATABASE_PATH.as_posix()}"
+    engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+else:
+    DATABASE_URL = f"sqlite:///{DATABASE_PATH.as_posix()}"
+    engine = create_engine(DATABASE_URL, connect_args={"check_same_thread": False})
+
+
 @event.listens_for(engine, "connect")
 def enable_foreign_keys(dbapi_connection, connection_record):
     cursor = dbapi_connection.cursor()
@@ -32,93 +73,3 @@ def get_db():
 
 
 from . import models
-
-Base.metadata.create_all(bind=engine)
-
-if "users" in inspect(engine).get_table_names():
-    user_columns = {
-        column["name"] for column in inspect(engine).get_columns("users")
-    }
-    if "profile_picture" not in user_columns:
-        with engine.begin() as connection:
-            connection.execute(
-                text("ALTER TABLE users ADD COLUMN profile_picture TEXT")
-            )
-
-if "patients" in inspect(engine).get_table_names():
-    patient_columns = {
-        column["name"] for column in inspect(engine).get_columns("patients")
-    }
-    if "full_name" not in patient_columns:
-        with engine.begin() as connection:
-            connection.execute(
-                text("ALTER TABLE patients ADD COLUMN full_name VARCHAR(150)")
-            )
-
-if "appointment_clinical_details" in inspect(engine).get_table_names():
-    appointment_detail_columns = {
-        column["name"]
-        for column in inspect(engine).get_columns("appointment_clinical_details")
-    }
-    if "follow_up_instructions" not in appointment_detail_columns:
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    "ALTER TABLE appointment_clinical_details "
-                    "ADD COLUMN follow_up_instructions VARCHAR(1000)"
-                )
-            )
-
-if "medications" in inspect(engine).get_table_names():
-    medication_columns = {
-        column["name"] for column in inspect(engine).get_columns("medications")
-    }
-    if "dose_log_date" not in medication_columns:
-        with engine.begin() as connection:
-            connection.execute(
-                text("ALTER TABLE medications ADD COLUMN dose_log_date DATE")
-            )
-
-if "notifications" in inspect(engine).get_table_names():
-    notification_columns = {
-        column["name"] for column in inspect(engine).get_columns("notifications")
-    }
-    missing_notification_columns = {
-        "target_type": "VARCHAR(50)",
-        "target_id": "INTEGER",
-    }
-    with engine.begin() as connection:
-        for column_name, column_type in missing_notification_columns.items():
-            if column_name not in notification_columns:
-                connection.execute(
-                    text(
-                        f"ALTER TABLE notifications ADD COLUMN "
-                        f"{column_name} {column_type}"
-                    )
-                )
-
-if "patient_profiles" in inspect(engine).get_table_names():
-    patient_profile_columns = {
-        column["name"]
-        for column in inspect(engine).get_columns("patient_profiles")
-    }
-    if "gestation_recorded_on" not in patient_profile_columns:
-        with engine.begin() as connection:
-            connection.execute(
-                text(
-                    "ALTER TABLE patient_profiles "
-                    "ADD COLUMN gestation_recorded_on DATE"
-                )
-            )
-    with engine.begin() as connection:
-        connection.execute(
-            text(
-                "UPDATE patient_profiles "
-                "SET gestation_recorded_on = ("
-                "SELECT date(users.created_at) "
-                "FROM patients JOIN users ON users.user_id = patients.user_id "
-                "WHERE patients.patient_id = patient_profiles.patient_id"
-                ") "
-                "WHERE gestation_recorded_on IS NULL"
-            )
-        )
