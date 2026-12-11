@@ -11,7 +11,7 @@ from sqlalchemy.orm import sessionmaker, declarative_base
 BASE_DIR = Path(__file__).resolve().parent
 load_dotenv(BASE_DIR.parent / ".env")
 
-DATABASE_PATH = BASE_DIR / "mama_plus.db"
+DATABASE_PATH = BASE_DIR.parent.parent / "database" / "mama_plus.db"
 TURSO_DATABASE_URL = (
     None
     if os.getenv("DATABASE_SCHEMA_ONLY") == "1"

@@ -22,7 +22,14 @@ adds missing tables and known additive columns; it does not drop tables or
 columns. Run `python -m database.migrate` without `--apply` to inspect the
 pending changes first.
 On Windows, the app uses local SQLite because Turso's SQLAlchemy driver is not
-available there; the migration command can still connect to Turso directly.
+available there. It reads the workspace's `database/mama_plus.db`; the migration
+command can still connect to Turso directly.
+
+For the Cloudflare-hosted frontend, set `CORS_ORIGINS` in Railway to the
+frontend's exact origin (for example,
+`https://red-moon-c31f.angelkautsi09.workers.dev`). The frontend build uses
+`VITE_API_BASE_URL` to call the Railway API directly; set it to the API's
+origin without a trailing slash.
 
 Password recovery email also requires these settings in `.env`:
 
